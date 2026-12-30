@@ -119,6 +119,37 @@ class Tests(unittest.TestCase):
             r = core.shortlist("test", 100, 10, 20)
         self.assertEqual([x["station"] for x in r["items"]], ["b"])
 
+    def test_shortlist_beyond_top100(self):
+        # 101 stations at 100% uptime; s100 sorts last on the p95
+        # tie-break, past the rank() display cap, yet meets min_uptime
+        # and has the cheapest quote, so it must still win the shortlist.
+        sites = {
+            f"s{i:03d}": {
+                "name": f"S{i}",
+                "gateway": [[NOW - j, 1, 10 + i, 401] for j in range(30)],
+            }
+            for i in range(101)
+        }
+        data = core.snapshot({"now": NOW, "sites": sites})
+        page = core.rank(data, limit=100)
+        self.assertEqual(page["eligible"], 101)
+        # The display cap itself stays: 100 items, s100 not among them.
+        self.assertEqual(len(page["items"]), 100)
+        self.assertNotIn("s100", [r["id"] for r in page["items"]])
+        q = {
+            "items": [
+                {"station": "s100", "totalCny": 1},
+                {"station": "s000", "totalCny": 99},
+            ]
+        }
+        with (
+            patch.object(core, "call", return_value=q),
+            patch.object(core, "snapshot", return_value=data),
+        ):
+            r = core.shortlist("test", 100, 10, 0, min_uptime=99, limit=5)
+        self.assertEqual([x["station"] for x in r["items"]], ["s100", "s000"])
+        self.assertEqual(r["matches"], 2)
+
     def test_replay(self):
         with (
             TemporaryDirectory() as tmp,

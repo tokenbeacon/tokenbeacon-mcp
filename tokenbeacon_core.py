@@ -143,8 +143,17 @@ def percentile(values, pct):
 
 
 def rank(data, *, limit=10, min_samples=30, sort="uptime"):
-    """Compute a report relative to the snapshot timestamp, including exclusions."""
-    if not 1 <= limit <= 100 or min_samples < 1 or sort not in ("uptime", "p50", "p95"):
+    """Compute a report relative to the snapshot timestamp, including exclusions.
+
+    ``limit=None`` returns every eligible station; it exists for internal
+    joins (see ``shortlist``) that must not drop stations past a display cap.
+    Display callers keep the 1..100 cap.
+    """
+    if (
+        (limit is not None and not 1 <= limit <= 100)
+        or min_samples < 1
+        or sort not in ("uptime", "p50", "p95")
+    ):
         raise ValueError("Invalid ranking options")
     now = data["now"]
     rows = []
@@ -207,7 +216,10 @@ def shortlist(model, input, output, cache_percent, min_uptime=99, limit=5):
         output=output,
         cache_percent=cache_percent,
     )
-    report = rank(snapshot(), limit=100)
+    # Join against every eligible station, not just the top-100 display
+    # page: a quoted station ranked past 100 can still meet min_uptime
+    # and be the cheapest offer.
+    report = rank(snapshot(), limit=None)
     metrics = {
         r["id"]: r
         for r in report["items"]
